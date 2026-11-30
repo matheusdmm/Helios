@@ -32,6 +32,11 @@ type discoveries struct {
 
 type collector struct{ client *http.Client }
 
+const (
+	discoveryProbeTimeout = 1100 * time.Millisecond
+	directProbeTimeout    = 3 * time.Second
+)
+
 func ipv4(value string) bool {
 	addr, err := netip.ParseAddr(value)
 	return err == nil && addr.Is4()
@@ -118,8 +123,8 @@ func collectorUnreachable() error {
 	return errors.New("Não foi possível alcançar o S3-WIFI-ST pela rede. Confira o IP e a conexão Wi-Fi.")
 }
 
-func (c collector) probe(ctx context.Context, ip string) *device {
-	ctx, cancel := context.WithTimeout(ctx, 1100*time.Millisecond)
+func (c collector) probe(ctx context.Context, ip string, timeout time.Duration) *device {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ip+"/inverter.cgi", nil)
 	if err != nil {
@@ -172,42 +177,46 @@ func localSubnets() []netip.Prefix {
 	return subnets
 }
 
-func (c collector) discover(ctx context.Context) discoveries {
+func (c collector) discover(ctx context.Context, savedMAC string) discoveries {
 	subnets := localSubnets()
+	return c.discoverOn(ctx, subnets, savedMAC, arpDevices)
+}
+
+func (c collector) discoverOn(ctx context.Context, subnets []netip.Prefix, savedMAC string, neighbors func(context.Context, []netip.Prefix) map[string]device) discoveries {
 	result := discoveries{Subnets: make([]string, 0, len(subnets)), Devices: []device{}}
 	for _, subnet := range subnets {
 		result.Subnets = append(result.Subnets, subnet.String())
 	}
-	jobs := make(chan string, 508)
+	var addresses []string
 	for _, subnet := range subnets[:min(2, len(subnets))] {
 		ip := subnet.Addr()
 		for range 254 {
 			ip = ip.Next()
-			jobs <- ip.String()
+			addresses = append(addresses, ip.String())
 		}
 	}
-	close(jobs)
-	found := make(chan device, len(jobs))
-	var workers sync.WaitGroup
-	for range min(40, len(jobs)) {
-		workers.Go(func() {
-			for ip := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				if response := c.probe(ctx, ip); response != nil {
-					found <- *response
-				}
-			}
-		})
+	found := c.probeDevices(ctx, addresses, discoveryProbeTimeout)
+	byIP := neighbors(ctx, subnets)
+	mergeProbes := func(probes []device) {
+		for _, response := range probes {
+			response.MAC = byIP[response.IP].MAC
+			byIP[response.IP] = response
+		}
 	}
-	workers.Wait()
-	close(found)
-	byIP := arpDevices(ctx, subnets)
-	for response := range found {
-		response.MAC = byIP[response.IP].MAC
-		byIP[response.IP] = response
+	mergeProbes(found)
+
+	// The first connection can time out while Windows resolves a neighbor.
+	// Retry at most one longer probe window, using the populated ARP table.
+	var retry []string
+	for _, d := range byIP {
+		if d.Status == nil && d.MAC != nil && (savedMAC == "" || strings.EqualFold(*d.MAC, savedMAC)) {
+			retry = append(retry, d.IP)
+		}
 	}
+	retryCtx, cancel := context.WithTimeout(ctx, directProbeTimeout)
+	defer cancel()
+	mergeProbes(c.probeDevices(retryCtx, retry, directProbeTimeout))
+
 	for _, d := range byIP {
 		result.Devices = append(result.Devices, d)
 	}
@@ -221,6 +230,35 @@ func (c collector) discover(ctx context.Context) discoveries {
 		return netip.MustParseAddr(a.IP).Compare(netip.MustParseAddr(b.IP))
 	})
 	return result
+}
+
+func (c collector) probeDevices(ctx context.Context, addresses []string, timeout time.Duration) []device {
+	jobs := make(chan string, len(addresses))
+	for _, ip := range addresses {
+		jobs <- ip
+	}
+	close(jobs)
+	responses := make(chan device, len(addresses))
+	var workers sync.WaitGroup
+	for range min(40, len(addresses)) {
+		workers.Go(func() {
+			for ip := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				if response := c.probe(ctx, ip, timeout); response != nil {
+					responses <- *response
+				}
+			}
+		})
+	}
+	workers.Wait()
+	close(responses)
+	var found []device
+	for response := range responses {
+		found = append(found, response)
+	}
+	return found
 }
 
 // Recovery identifies Solis before sending the saved password to a new IP.

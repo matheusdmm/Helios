@@ -49,7 +49,7 @@ func NewService(config Config, logger func(level, message string)) (*Service, er
 		collector: collector{&http.Client{Transport: localTransport, CheckRedirect: stopRedirect}},
 		log:       logger, state: serviceState{settings: config.settings},
 	}
-	if config.settings.IP != "" {
+	if config.settings.IP != "" || config.settings.Password != "" {
 		latest, err := s.store.latest()
 		if err != nil {
 			return nil, err
@@ -172,7 +172,7 @@ func (s *Service) collect(state serviceState, revision uint64) {
 	recovered := false
 	if err != nil && s.canScan(revision) {
 		s.log("info", "[S3] Buscando o coletor na rede para restabelecer a conexão.")
-		found := s.collector.discover(s.ctx)
+		found := s.collector.discover(s.ctx, config.MAC)
 		newSettings, sample := recoverCollector(s.ctx, config, serial, found.Devices, s.collector.read)
 		if sample != nil {
 			row, config, recovered, err = *sample, newSettings, true, nil

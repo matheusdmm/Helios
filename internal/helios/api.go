@@ -111,7 +111,7 @@ func (s *Service) internalError(w http.ResponseWriter, err error) {
 
 func (s *Service) discover(w http.ResponseWriter, r *http.Request) {
 	s.log("info", "[S3] Busca de coletores iniciada.")
-	result := s.collector.discover(r.Context())
+	result := s.collector.discover(r.Context(), "")
 	count := 0
 	for _, d := range result.Devices {
 		if d.Solis {
@@ -152,7 +152,7 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "Informe a senha do coletor.")
 		return
 	}
-	identity := s.collector.probe(r.Context(), ip)
+	identity := s.collector.probe(r.Context(), ip, directProbeTimeout)
 	if identity == nil || !identity.Solis {
 		apiError(w, 400, "O IP não respondeu como coletor Solis. A senha não foi enviada.")
 		return
@@ -275,10 +275,10 @@ func (s *Service) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.poll(r.Context())
 	} else if state.latest == nil {
 		s.mu.Lock()
-		pending := s.pending != nil
+		started := s.started
 		s.mu.Unlock()
-		if !pending {
-			s.poll(r.Context())
+		if !started {
+			s.requestPoll()
 		}
 	}
 	state = s.snapshot()

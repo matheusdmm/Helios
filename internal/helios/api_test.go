@@ -1,6 +1,7 @@
 package helios
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -155,6 +156,28 @@ func TestEnvAndDemo(t *testing.T) {
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &output) != nil || output.Mode != "demo" || len(output.Series) != 12 {
 		t.Fatalf("demo dashboard: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestDashboardReturnsWhileWaitingForFirstReading(t *testing.T) {
+	service, err := NewService(Config{
+		DataDir: t.TempDir(), Location: time.UTC,
+		settings: settings{IP: "192.0.2.10", User: "admin", Password: "test-password"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(service.Close)
+	service.collector.client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	w := httptest.NewRecorder()
+	service.Handler(true).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/dashboard", nil).WithContext(ctx))
+	if ctx.Err() != nil || w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"inverter":null`) {
+		t.Fatalf("dashboard should respond before the collector: %d %s (%v)", w.Code, w.Body, ctx.Err())
 	}
 }
 

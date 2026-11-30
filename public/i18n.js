@@ -163,6 +163,7 @@ const english = {
   "Exibindo a última leitura válida.": "Showing the last valid reading.",
   "Verifique a configuração do coletor.": "Check the data logger settings.",
   "A reconexão automática continuará em segundo plano.": "Automatic reconnection will continue in the background.",
+  "Aguardando a primeira leitura do coletor…": "Waiting for the first data logger reading…",
   "indisponível": "unavailable",
   "Buscando na rede local…": "Scanning the local network…",
   "A busca falhou.": "The scan failed.",

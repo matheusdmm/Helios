@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -170,13 +172,13 @@ func TestCollectorProbeAndRecovery(t *testing.T) {
 		res.Header.Set("WWW-Authenticate", `Basic realm="Solis"`)
 		return res, nil
 	})}}
-	first := c.probe(t.Context(), "192.0.2.10")
+	first := c.probe(t.Context(), "192.0.2.10", discoveryProbeTimeout)
 	if first == nil || !first.Solis || *first.Status != 401 || len(requests) != 0 {
 		t.Fatalf("discovery probe: %+v, authenticated requests: %v", first, requests)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if stalled := c.probe(ctx, "192.0.2.11"); stalled != nil {
+	if stalled := c.probe(ctx, "192.0.2.11", discoveryProbeTimeout); stalled != nil {
 		t.Fatalf("stalled probe returned %+v", stalled)
 	}
 	config := settings{IP: "192.0.2.1", User: "admin", Password: "test-password", MAC: "aa:bb:cc:dd:ee:ff"}
@@ -197,6 +199,48 @@ func TestCollectorProbeAndRecovery(t *testing.T) {
 	if _, row := recoverCollector(t.Context(), config, "", []device{*first}, c.read); row == nil {
 		t.Fatal("failed to recover a single Solis with no saved IP")
 	}
+}
+
+func TestDiscoveryRetriesSlowCollectorAtNewIP(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const newIP, otherIP = "192.168.5.20", "192.168.5.21"
+		config := settings{IP: "192.168.5.10", User: "admin", Password: "test-password", MAC: "aa:bb:cc:dd:ee:ff"}
+		var probes, otherProbes, reads atomic.Int32
+		c := collector{&http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+			if _, _, authenticated := r.BasicAuth(); authenticated {
+				if r.URL.Host != newIP {
+					t.Errorf("authenticated request to %s", r.URL.Host)
+				}
+				reads.Add(1)
+				return response(200, "1234567890;FW;S6;35.5;2400;4.2;1450;NO"), nil
+			}
+			switch r.URL.Host {
+			case newIP:
+				if probes.Add(1) > 1 {
+					res := response(401, "")
+					res.Header.Set("WWW-Authenticate", `Basic realm="solis"`)
+					return res, nil
+				}
+			case otherIP:
+				otherProbes.Add(1)
+			default:
+				return response(404, ""), nil
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})}}
+		neighbors := func(context.Context, []netip.Prefix) map[string]device {
+			return map[string]device{
+				newIP:   {IP: newIP, MAC: &config.MAC},
+				otherIP: {IP: otherIP, MAC: new("11:22:33:44:55:66")},
+			}
+		}
+		found := c.discoverOn(t.Context(), []netip.Prefix{netip.MustParsePrefix("192.168.5.0/24")}, config.MAC, neighbors)
+		updated, row := recoverCollector(t.Context(), config, "1234567890", found.Devices, c.read)
+		if row == nil || updated.IP != newIP || probes.Load() != 2 || otherProbes.Load() != 1 || reads.Load() != 1 {
+			t.Fatalf("recovery IP = %s, reading = %+v, probes = %d, unrelated probes = %d, reads = %d", updated.IP, row, probes.Load(), otherProbes.Load(), reads.Load())
+		}
+	})
 }
 
 func TestCollectorConnectionUsesLiveReadings(t *testing.T) {

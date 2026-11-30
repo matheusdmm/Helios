@@ -108,6 +108,9 @@ function renderNotice(data) {
   } else if (data.error) {
     notice.textContent = `${t(data.error)} ${data.inverter ? t("Exibindo a última leitura válida.") : t("A reconexão automática continuará em segundo plano.")}`;
     notice.hidden = false;
+  } else if (!data.inverter) {
+    notice.textContent = t("Aguardando a primeira leitura do coletor…");
+    notice.hidden = false;
   } else
     notice.hidden = true;
 }
@@ -546,9 +549,9 @@ async function load(force = false) {
   $("refresh").disabled = true;
   try {
     const url = `/api/dashboard?period=${state.period}&date=${requestedDate}${force ? "&refresh=1" : ""}`;
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(force ? 25000 : 4500) });
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(force ? 35000 : 4500) });
     const data = await response.json();
-    if (!response.ok) {
+    if (!response.ok && (response.status !== 503 || data.mode !== "local")) {
       serverData = data;
       throw new Error(data.error || "Painel indisponível.");
     }
@@ -557,7 +560,7 @@ async function load(force = false) {
     state.usingCached = false;
     state.snapshotAt = data.fetchedAt || Date.now();
     render(data);
-    if (data.mode === "local")
+    if (data.mode === "local" && data.inverter)
       saveSnapshot(localStorage, state.period, state.date, data, state.snapshotAt);
   } catch {
     if (token !== state.loadToken)
@@ -790,6 +793,7 @@ async function start() {
       if (!response.ok)
         throw new Error(result.error || t("Não foi possível salvar a senha."));
       state.config.needsPassword = false;
+      state.config.hasPassword = true;
       state.config.configured = true;
       state.config.ip = ip;
       state.config.mac = state.selectedMac;
@@ -829,9 +833,15 @@ async function start() {
   setInterval(() => {
     if (document.hidden)
       return;
-    load();
+    if (!$("refresh").disabled)
+      load();
     if (state.calendarMonth === todayInZone().slice(0, 7))
       loadCalendar();
   }, 60000);
+  setInterval(() => {
+    const data = state.data;
+    if (!document.hidden && !$("refresh").disabled && !state.usingCached && state.config.hasPassword && data?.mode === "local" && (!data.inverter || data.error))
+      load();
+  }, 10000);
 }
 start();
