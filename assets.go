@@ -8,11 +8,12 @@ import (
 	"strings"
 )
 
-//go:embed public/*.html public/*.js public/*.css public/*.png public/*.svg public/*.webmanifest
+//go:embed public/*.html public/*.js public/*.css public/*.png public/*.svg public/*.webmanifest public/*.woff2 public/THIRD_PARTY_NOTICES.txt
 var files embed.FS
 
 var contentTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+	".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
 	".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json",
 }
 

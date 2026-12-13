@@ -17,7 +17,8 @@ import (
 )
 
 var csvHeader = []string{"timestamp", "power_w", "energy_today_kwh", "energy_total_kwh", "temperature_c", "alarm", "serial", "firmware", "model_code"}
-var summaryHeader = []string{"date", "energy_kwh", "peak_w", "peak_time", "max_temperature_c", "generating_minutes_observed", "readings", "estimated_brl"}
+var summaryHeader = []string{"date", "energy_kwh", "peak_w", "peak_time", "max_temperature_c", "generating_minutes_observed", "readings", "estimated_brl",
+	"clear_sky_month_avg_kwh_per_day", "clear_sky_month_total_kwh", "latitude_source"}
 
 const csvTime = "2006-01-02T15:04:05.000Z"
 
@@ -43,7 +44,7 @@ func csvLine(row reading) string {
 	}, ";") + "\r\n"
 }
 
-func summaryLine(day string, readings []reading, tariff float64) string {
+func summaryLine(day string, readings []reading, tariff float64, potential monthlyPotential) string {
 	var energy, peak, temp *float64
 	var peakAt string
 	var count int
@@ -67,7 +68,8 @@ func summaryLine(day string, readings []reading, tariff float64) string {
 		value = new(math.Round(*energy*tariff*100) / 100)
 	}
 	return strings.Join([]string{day, numericCell(energy), numericCell(peak), peakAt, numericCell(temp),
-		strconv.Itoa(generatingMinutes(readings)), strconv.Itoa(count), numericCell(value)}, ";") + "\r\n"
+		strconv.Itoa(generatingMinutes(readings)), strconv.Itoa(count), numericCell(value),
+		numericCell(potential.average), numericCell(potential.total), potential.source}, ";") + "\r\n"
 }
 
 var (
@@ -197,11 +199,12 @@ func parseCSVRow(fields []string, line int, serial string, now time.Time) (readi
 
 // CSVExport describes an export shared by the browser and the desktop save dialog.
 type CSVExport struct {
-	Filename string
-	store    *store
-	scope    string
-	prefix   string
-	tariff   float64
+	Filename  string
+	store     *store
+	scope     string
+	prefix    string
+	tariff    float64
+	solarSite func() solarSite
 }
 
 func (e CSVExport) Write(w io.Writer) error {
@@ -216,6 +219,12 @@ func (e CSVExport) Write(w io.Writer) error {
 	if _, err := io.WriteString(w, "\uFEFF"+strings.Join(header, ";")+"\r\n"); err != nil {
 		return err
 	}
+	var site solarSite
+	if e.scope == "summary" && len(names) > 0 {
+		site = e.solarSite()
+	}
+	var month string
+	var potential monthlyPotential
 	for _, name := range names {
 		if e.scope == "summary" {
 			rows, err := readJSONL[reading](e.store.dir, []string{name})
@@ -223,7 +232,11 @@ func (e CSVExport) Write(w io.Writer) error {
 				return err
 			}
 			if len(rows) > 0 {
-				if _, err := io.WriteString(w, summaryLine(name[:10], rows, e.tariff)); err != nil {
+				if month != name[:7] {
+					month = name[:7]
+					potential = site.potential(month)
+				}
+				if _, err := io.WriteString(w, summaryLine(name[:10], rows, e.tariff, potential)); err != nil {
 					return err
 				}
 			}

@@ -1,6 +1,8 @@
-const CACHE = 'helios-shell-v9';
+const CACHE = 'helios-shell-v15';
 const SHELL = [
   '/', '/app.js', '/desktop.js', '/i18n.js', '/offline-store.js', '/styles.css', '/helios.css',
+  '/barlow-condensed.woff2', '/THIRD_PARTY_NOTICES.txt',
+  '/classic.css', '/preferences.css',
   '/favicon.svg', '/manifest.webmanifest', '/manifest.en.webmanifest', '/icon-192.png', '/icon-512.png', '/openweather-logo.png',
 ];
 

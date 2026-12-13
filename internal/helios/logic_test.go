@@ -149,7 +149,7 @@ func TestCSVValidation(t *testing.T) {
 	if _, err := parseCSV(strings.NewReader(header+line), "OTHER12345", now); err == nil {
 		t.Fatal("CSV from a different inverter was accepted")
 	}
-	if got := summaryLine("2026-11-22", rows, .75); !strings.Contains(got, ";37,5;1;1;1,88\r\n") {
+	if got := summaryLine("2026-11-22", rows, .75, monthlyPotential{}); !strings.Contains(got, ";37,5;1;1;1,88;;;\r\n") {
 		t.Fatalf("daily CSV summary: %q", got)
 	}
 }

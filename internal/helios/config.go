@@ -20,6 +20,7 @@ type Config struct {
 	Location            *time.Location
 	WeatherKey          string
 	Latitude, Longitude string
+	PanelKwp float64
 	settings            settings
 }
 
@@ -58,6 +59,10 @@ func LoadConfig(root string) (Config, error) {
 		WeatherKey: strings.TrimSpace(get("OPENWEATHER_API_KEY")),
 		Latitude:   strings.TrimSpace(get("OPENWEATHER_LAT")), Longitude: strings.TrimSpace(get("OPENWEATHER_LON")),
 		settings: settings{IP: strings.TrimSpace(get("S3_IP")), User: or(strings.TrimSpace(get("S3_USER")), "admin"), Password: get("S3_PASSWORD")},
+	}
+	config.PanelKwp, err = strconv.ParseFloat(or(strings.TrimSpace(get("PANEL_KWP")), "6"), 64)
+	if err != nil || !(config.PanelKwp > 0) || math.IsInf(config.PanelKwp, 0) {
+		return Config{}, errors.New("PANEL_KWP deve ser um número positivo em kWp")
 	}
 	tariff := strings.TrimSpace(get("TARIFF_BRL_PER_KWH"))
 	config.settings.Tariff, err = strconv.ParseFloat(or(tariff, "0"), 64)

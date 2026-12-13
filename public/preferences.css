@@ -1,0 +1,56 @@
+#preferences-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  anchor-name: --preferences-button;
+}
+#preferences-toggle:has(+ :popover-open) {
+  background: var(--ink);
+  color: var(--bg);
+}
+#preferences {
+  position: fixed;
+  inset: 60px 16px auto auto;
+  width: min(280px, 100vw - 24px);
+  max-height: calc(100dvh - 80px);
+  margin: 0;
+  padding: 20px;
+  background: var(--paper-raised, var(--surface));
+  color: var(--ink);
+  border: 1px solid var(--line-strong, var(--ink));
+  border-top: 3px solid var(--accent);
+  box-shadow: 0 12px 32px #0004;
+}
+@supports (top: anchor(bottom)) {
+  #preferences {
+    position-anchor: --preferences-button;
+    top: calc(anchor(bottom) + 8px);
+    right: clamp(12px, anchor(right), 100vw - 292px);
+  }
+}
+#preferences h2 { font-size: 23px; }
+#preferences label {
+  display: block;
+  margin: 16px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+#preferences select {
+  width: 100%;
+  padding: 9px;
+  font: 14px system-ui, sans-serif;
+  color: var(--ink);
+  border: 1px solid var(--line-strong, var(--muted));
+  border-radius: 0;
+  background: var(--bg);
+  cursor: pointer;
+}
+html[data-theme="evangelion"] .sidebar-caption { display: none; }
+html[data-theme="classic"] .sidebar-foot strong { display: block; }
+@media (max-width: 540px) {
+  .topbar .sync-label { display: none; }
+  .topbar-right { gap: 6px; }
+  .topbar { padding-inline: 12px; gap: 6px; }
+  .settings-toggle { padding-inline: 6px; }
+}

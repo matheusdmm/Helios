@@ -15,11 +15,13 @@ const state = {
   returnFocus: null,
   scanToken: 0,
   loadToken: 0,
+  refreshTimer: null,
+  refreshAt: null,
+  dashboardReachable: null,
   usingCached: false,
   snapshotAt: 0
 };
 const number = (value, digits = 1) => Number.isFinite(Number(value)) ? new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(value)) : "—";
-const integer = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat(getLanguage(), { maximumFractionDigits: 0 }).format(Number(value)) : "—";
 const money = (value) => value == null ? "—" : new Intl.NumberFormat(getLanguage(), { style: "currency", currency: "BRL" }).format(value);
 function timeLabel(timestamp) {
   if (!timestamp)
@@ -198,41 +200,133 @@ function renderDiscovery(result) {
     root.append(button);
   }
 }
-function renderStatus(data) {
-  const status = $("status");
-  status.className = "status";
-  let text = t("Em operação");
-  if (data.mode === "demo") {
-    status.classList.add("demo");
-    text = t("Dados de exemplo");
-  } else if (data.error || !data.inverter) {
-    status.classList.add("offline");
-    text = t("Sem conexão");
-  } else if (data.inverter.state === "alarm") {
-    status.classList.add("offline");
-    text = t("Alerta ativo");
-  } else if (Date.now() - data.inverter.updatedAt > 180000) {
-    status.classList.add("offline");
-    text = t("Leitura desatualizada");
-  }
-  setText("status-text", text);
+function overviewStatus(data) {
+  if (!data)
+    return { label: t("Conectando"), tone: "neutral" };
+  if (state.usingCached)
+    return { label: t("Cópia offline"), tone: "warn" };
+  if (data.mode === "demo")
+    return { label: t("Dados de exemplo"), tone: "warn" };
+  if (data.error || !data.inverter)
+    return { label: t("Sem conexão"), tone: "alert" };
+  if (data.inverter.state === "alarm")
+    return { label: t("Alerta ativo"), tone: "alert" };
+  if (Date.now() - data.inverter.updatedAt > 180000)
+    return { label: t("Leitura desatualizada"), tone: "warn" };
+  return { label: t("Em operação"), tone: "ok" };
 }
-function renderMetrics(data) {
-  const inv = data.inverter || {};
+function overviewChannels(data) {
+  const pending = { text: t("Aguardando leitura"), tone: "neutral", engaged: false };
+  const ready = { text: t("Disponível"), tone: "ok", engaged: true };
+  const unavailable = { text: t("Indisponível"), tone: "alert", engaged: false };
+  const cached = { text: t("Cópia offline"), tone: "warn", engaged: true };
+  const demo = { text: t("Dados de exemplo"), tone: "warn", engaged: true };
+  const panel = state.dashboardReachable == null ? pending : state.dashboardReachable ? ready : unavailable;
+  let collector = pending;
+  let history = pending;
+  if (data) {
+    if (state.usingCached)
+      collector = { ...cached, engaged: false };
+    else if (data.mode === "demo")
+      collector = { ...demo, text: t("Simulação"), engaged: false };
+    else {
+      const status = overviewStatus(data);
+      collector = { text: status.label, tone: status.tone, engaged: Boolean(data.inverter && !data.error && status.tone !== "warn") };
+    }
+    if (data.series?.length)
+      history = state.usingCached ? cached : data.mode === "demo" ? demo : ready;
+    else
+      history = { ...pending, text: t("Sem leituras") };
+  }
+  return { panel, collector, history };
+}
+
+// Seven segments, clockwise from the top, with the centre bar last.
+const segmentMasks = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
+const digits = document.querySelectorAll(".countdown-readout .digit");
+function setupInstruments() {
+  for (let i = 0; i < 20; i++)
+    $("capacity-bar").append(document.createElement("span"));
+  const segments = [
+    "8,2 48,2 40,14 16,14", "51,5 54,10 54,46 47,49 41,42 42,16",
+    "47,51 54,54 54,90 51,95 42,84 41,58", "16,86 40,86 48,98 8,98",
+    "9,51 15,58 14,84 5,95 2,90 2,54", "5,5 14,16 15,42 9,49 2,46 2,10",
+    "11,50 18,43 38,43 45,50 38,57 18,57"
+  ];
+  for (const digit of digits) {
+    for (const points of segments) {
+      const polygon = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+      polygon.setAttribute("points", points);
+      digit.append(polygon);
+    }
+  }
+  setInterval(renderCountdown, 1000);
+}
+function renderCountdown() {
+  if (document.hidden || document.documentElement.dataset.theme === "classic")
+    return;
+  const seconds = Math.max(0, Math.ceil((state.refreshAt - Date.now()) / 1000));
+  const time = state.refreshAt == null ? "-:--" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  setText("countdown", state.refreshAt == null ? t("Atualização em andamento") : time);
+  const numbers = time.replace(":", "");
+  digits.forEach((digit, i) => {
+    const mask = segmentMasks[numbers[i]] ?? 64;
+    for (let bit = 0; bit < 7; bit++)
+      digit.children[bit].classList.toggle("lit", Boolean(mask & (1 << bit)));
+  });
+}
+function renderOverviewData(data) {
+  const inv = data?.inverter || {};
+  const ratedPower = Number.isFinite(inv.capacityW) && inv.capacityW > 0 ? inv.capacityW : null;
+  const capacity = ratedPower != null && Number.isFinite(inv.powerW)
+    ? Math.round(Math.min(100, Math.max(0, inv.powerW / ratedPower * 100)))
+    : null;
+  let powerCaption = t("Aguardando leitura");
+  if (data?.mode === "demo")
+    powerCaption = t("Simulação visual · sem conexão com o inversor");
+  else if (inv.powerW != null)
+    powerCaption = data.error || state.usingCached ? t("Última potência registrada") : t("Leitura direta do S3-WIFI-ST");
+
+  const status = overviewStatus(data);
+  $("status").dataset.tone = status.tone;
+  setText("status-text", status.label);
   setText("power", inv.powerW == null ? "—" : number(inv.powerW / 1000, 2));
+  setText("power-caption", powerCaption);
   setText("today", inv.energyTodayKwh == null ? "—" : number(inv.energyTodayKwh, 1));
   setText("month", inv.energyMonthKwh == null ? "—" : number(inv.energyMonthKwh, 1));
-  setText("total", inv.energyTotalKwh == null ? "—" : integer(inv.energyTotalKwh));
-  const capacity = inv.capacityW && inv.powerW != null ? Math.min(100, Math.max(0, inv.powerW / inv.capacityW * 100)) : null;
-  setText("capacity-percent", capacity == null ? "—" : `${Math.round(capacity)}%`);
-  $("gauge-fill").style.strokeDashoffset = capacity == null ? "427.26" : String(427.26 * (1 - capacity / 100));
-  setText("power-caption", data.mode === "demo" ? t("Simulação visual · sem conexão com o inversor") : data.error ? t("Última potência registrada") : t("Leitura direta do S3-WIFI-ST"));
+  setText("total", inv.energyTotalKwh == null ? "—" : number(inv.energyTotalKwh, 0));
+  for (const value of document.querySelectorAll(".metric strong"))
+    value.classList.toggle("has-value", value.textContent !== "—");
+
+  const label = t("Uso da capacidade nominal");
+  const caption = ratedPower == null ? "" : tf("de {power} kW", { power: number(ratedPower / 1000, 1) });
+  setText("capacity-label", label);
+  setText("capacity-percent", capacity == null ? "—" : `${capacity}%`);
+  setText("capacity-caption", caption);
+  $("capacity").setAttribute("aria-label", capacity == null ? t("Uso da capacidade nominal indisponível") : `${label} ${capacity}% ${caption}`);
+  $("gauge-fill").style.strokeDashoffset = 427.26 * (1 - (capacity ?? 0) / 100);
+  const cells = $("capacity-bar").children;
+  const lit = Math.round((capacity ?? 0) * cells.length / 100);
+  for (let i = 0; i < cells.length; i++)
+    cells[i].classList.toggle("lit", i < lit);
+
+  for (const [name, channel] of Object.entries(overviewChannels(data))) {
+    const value = $(`${name}-state`);
+    value.textContent = channel.text;
+    value.parentElement.dataset.tone = channel.tone;
+    $(`${name}-bank`).classList.toggle("engaged", channel.engaged);
+  }
+  renderCountdown();
+}
+function renderDeviceMetrics(data) {
+  const inv = data.inverter || {};
   setText("model", inv.model || "Solis S6-GR1P6K");
   setText("serial", inv.sn || "—");
   setText("temperature", inv.temperatureC == null ? "—" : `${number(inv.temperatureC, 1)} °C`);
   setText("firmware", inv.firmware || "—");
-  setText("last-reading", timeLabel(inv.updatedAt));
-  setText("sync-label", inv.updatedAt ? tf("Atualizado {time}", { time: timeLabel(inv.updatedAt) }) : t("Aguardando leitura"));
+  const lastReading = timeLabel(inv.updatedAt);
+  setText("last-reading", lastReading);
+  setText("sync-label", inv.updatedAt ? tf("Atualizado {time}", { time: lastReading }) : t("Aguardando leitura"));
 }
 function shortTime(timestamp) {
   return timestamp ? new Intl.DateTimeFormat(getLanguage(), { hour: "2-digit", minute: "2-digit", timeZone: state.config?.timeZone || "America/Sao_Paulo" }).format(new Date(timestamp)) : "—";
@@ -409,7 +503,10 @@ function renderTemperature(data) {
   const min = Math.floor(Math.min(...temps) - 2);
   const max = Math.ceil(Math.max(...temps) + 2);
   setText("temperature-range", `${number(Math.min(...temps), 1)}–${number(Math.max(...temps), 1)} °C`);
-  const width = 920, height = 230, left = 43, right = 44, top = 18, bottom = 31;
+  const padding = getComputedStyle(root);
+  const width = Math.max(245, root.clientWidth - parseFloat(padding.paddingInlineStart) - parseFloat(padding.paddingInlineEnd));
+  const height = Math.max(145, root.clientHeight - parseFloat(padding.paddingBlockStart) - parseFloat(padding.paddingBlockEnd));
+  const left = 33, right = 26, top = 10, bottom = 21;
   const plotW = width - left - right, plotH = height - top - bottom;
   const first = points[0].at, last = points.at(-1).at;
   const x = (at) => left + (last === first ? 0.5 : (at - first) / (last - first)) * plotW;
@@ -420,7 +517,7 @@ function renderTemperature(data) {
     const y = top + frac * plotH;
     return `<line class="chart-grid" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text class="chart-axis" x="${left - 7}" y="${y + 4}" text-anchor="end">${number(max - frac * (max - min), 0)}°</text><text class="chart-axis" x="${width - right + 8}" y="${y + 4}">${number((1 - frac) * 6, 0)}</text>`;
   }).join("");
-  const dots = points.length === 1 ? `<circle cx="${x(first)}" cy="${yTemp(temps[0])}" r="4" fill="#d1a341"/>` : "";
+  const dots = points.length === 1 ? `<circle class="temperature-dot" cx="${x(first)}" cy="${yTemp(temps[0])}" r="4"/>` : "";
   root.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${grids}<path class="temperature-power-line" d="${line((point) => yPower(point.powerW))}"/><path class="temperature-line" d="${line((point) => yTemp(point.celsius))}"/>${dots}<text class="chart-axis" x="${left}" y="${height - 4}">${shortTime(first)}</text><text class="chart-axis" x="${width - right}" y="${height - 4}" text-anchor="end">${shortTime(last)}</text></svg>`;
   root.setAttribute("aria-label", tf("{count} leituras hoje. Temperatura entre {min} e {max} graus Celsius; potência na escala de zero a seis quilowatts.", { count: points.length, min: number(Math.min(...temps), 1), max: number(Math.max(...temps), 1) }));
 }
@@ -488,7 +585,9 @@ function renderChart(data) {
     $("chart").setAttribute("aria-label", t("Ainda não há histórico para este período."));
     return;
   }
-  const width = 920, height = 260, left = 44, right = 15, top = 18, bottom = 28;
+  const plot = $("chart");
+  const width = Math.max(245, plot.clientWidth), height = Math.max(145, plot.clientHeight);
+  const left = 35, right = 20, top = 12, bottom = 21;
   const plotW = width - left - right, plotH = height - top - bottom;
   const values = series.map((point) => isDay ? Number(point.value) / 1000 : Number(point.value));
   const max = Math.max(1, ...values) * 1.12;
@@ -503,7 +602,8 @@ function renderChart(data) {
     const line = coordinates.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
     const area = `${line} L${coordinates.at(-1)[0].toFixed(1)} ${top + plotH} L${coordinates[0][0].toFixed(1)} ${top + plotH} Z`;
     marks = `<path class="chart-area" d="${area}"/><path class="chart-line" d="${line}"/>` + (values.length === 1 ? `<circle class="chart-dot" cx="${coordinates[0][0]}" cy="${coordinates[0][1]}" r="5"/>` : "");
-    labels = series.filter((_, i) => i === 0 || i === series.length - 1 || i % Math.max(1, Math.ceil(series.length / 6)) === 0).map((point) => {
+    const interval = Math.max(1, Math.ceil(series.length / (width < 480 ? 4 : 6)));
+    labels = series.filter((_, i) => i === 0 || i === series.length - 1 || (i % interval === 0 && series.length - 1 - i >= interval / 2)).map((point) => {
       const i = series.indexOf(point), x = left + i / Math.max(1, values.length - 1) * plotW;
       return `<text class="chart-axis" x="${x}" y="${height - 4}" text-anchor="middle">${escapeXml(point.label.slice(0, 5))}</text>`;
     }).join("");
@@ -513,20 +613,21 @@ function renderChart(data) {
       const h = Math.max(1, value / max * plotH), x = left + slot * i + (slot - barW) / 2, y = top + plotH - h;
       return `<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2"><title>${escapeXml(series[i].label)} · ${number(value, 1)} ${unit}</title></rect>`;
     }).join("");
-    labels = series.filter((_, i) => values.length <= 12 || i % 5 === 0 || i === values.length - 1).map((point) => {
+    const interval = width < 480 ? Math.ceil(values.length / 7) : values.length <= 12 ? 1 : 5;
+    labels = series.filter((_, i) => i % interval === 0 || (width >= 480 && i === values.length - 1)).map((point) => {
       const i = series.indexOf(point), x = left + slot * (i + 0.5);
       const label = data.period === "year" ? point.label.slice(5) : point.label.slice(-2);
       return `<text class="chart-axis" x="${x}" y="${height - 4}" text-anchor="middle">${escapeXml(label)}</text>`;
     }).join("");
   }
-  $("chart").innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${grid}${marks}${labels}</svg>`;
-  $("chart").setAttribute("aria-label", tf("{count} leituras de {measure} em {date}.", { count: series.length, measure: t(isDay ? "potência" : "energia"), date: dateText }));
+  plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="generation-area" x2="0" y2="1"><stop class="generation-area-max" offset="0%"/><stop class="generation-area-min" offset="100%"/></linearGradient></defs>${grid}${marks}${labels}</svg>`;
+  plot.setAttribute("aria-label", tf("{count} leituras de {measure} em {date}.", { count: series.length, measure: t(isDay ? "potência" : "energia"), date: dateText }));
 }
 function render(data) {
   state.data = data;
   renderNotice(data);
-  renderStatus(data);
-  renderMetrics(data);
+  renderOverviewData(data);
+  renderDeviceMetrics(data);
   renderInsights(data);
   renderEvents(data);
   renderChart(data);
@@ -537,16 +638,28 @@ function render(data) {
   banner.hidden = !state.usingCached;
   if (state.usingCached) {
     banner.textContent = tf("Sem acesso ao painel local. Exibindo a cópia salva em {time}. Os valores não são em tempo real.", { time: timeLabel(state.snapshotAt) });
-    $("status").classList.add("offline");
-    setText("status-text", t("Cópia offline"));
     setText("sync-label", tf("Offline · salvo {time}", { time: timeLabel(state.snapshotAt) }));
   }
+}
+function scheduleDashboardRefresh(data) {
+  const reconnecting = !state.usingCached && state.config?.hasPassword &&
+    data.mode === "local" && (!data.inverter || data.error);
+  const delay = reconnecting ? 10_000 : 60_000;
+  state.refreshAt = Date.now() + delay;
+  state.refreshTimer = window.setTimeout(() => {
+    if (!document.hidden && !$("refresh").disabled)
+      load();
+  }, delay);
 }
 async function load(force = false) {
   const token = ++state.loadToken;
   const requestedDate = state.date;
   let serverData = null;
+  let dashboardData;
+  clearTimeout(state.refreshTimer);
+  state.refreshAt = null;
   $("refresh").disabled = true;
+  renderOverviewData(state.data);
   try {
     const url = `/api/dashboard?period=${state.period}&date=${requestedDate}${force ? "&refresh=1" : ""}`;
     const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(force ? 35000 : 4500) });
@@ -557,21 +670,26 @@ async function load(force = false) {
     }
     if (token !== state.loadToken)
       return;
+    state.dashboardReachable = true;
     state.usingCached = false;
     state.snapshotAt = data.fetchedAt || Date.now();
-    render(data);
+    dashboardData = data;
     if (data.mode === "local" && data.inverter)
       saveSnapshot(localStorage, state.period, state.date, data, state.snapshotAt);
   } catch {
     if (token !== state.loadToken)
       return;
+    state.dashboardReachable = Boolean(serverData);
     const snapshot = loadSnapshot(localStorage, state.period, requestedDate) || (requestedDate === todayInZone() ? loadLatestSnapshot(localStorage, state.period) : null);
     state.usingCached = Boolean(snapshot);
     state.snapshotAt = snapshot?.savedAt || 0;
-    render(snapshot?.data || serverData || { mode: "local", period: state.period, date: state.date, inverter: null, series: [], alarms: [], error: "Não foi possível conectar ao painel local. Conecte-se à rede Wi-Fi da instalação para atualizar." });
+    dashboardData = snapshot?.data || serverData || { mode: "local", period: state.period, date: state.date, inverter: null, series: [], alarms: [], error: "Não foi possível conectar ao painel local. Conecte-se à rede Wi-Fi da instalação para atualizar." };
   } finally {
-    if (token === state.loadToken)
+    if (token === state.loadToken && dashboardData) {
       $("refresh").disabled = false;
+      scheduleDashboardRefresh(dashboardData);
+      render(dashboardData);
+    }
   }
 }
 async function primeSnapshots() {
@@ -587,14 +705,49 @@ async function primeSnapshots() {
       saveSnapshot(localStorage, period, date, data, data.fetchedAt || Date.now());
   }));
 }
+function setupTheme() {
+  const picker = $("theme");
+  picker.value = document.documentElement.dataset.theme;
+  const syncTheme = () => {
+    const classic = picker.value === "classic";
+    document.querySelector('meta[name="theme-color"]').content = classic ? "#171715" : "#080607";
+  };
+  syncTheme();
+  picker.addEventListener("change", () => {
+    document.documentElement.dataset.theme = picker.value;
+    localStorage.setItem("helios-theme", picker.value);
+    for (const link of document.querySelectorAll("link[data-theme]"))
+      link.media = link.dataset.theme === picker.value ? "all" : "not all";
+    syncTheme();
+    renderCountdown();
+    if (state.data) {
+      renderChart(state.data);
+      renderTemperature(state.data);
+    }
+  });
+}
 async function start() {
+  setupInstruments();
+  setupTheme();
   const savedLanguage = localStorage.getItem("helios-language");
   const initialLanguage = savedLanguage === "en" || savedLanguage === "pt-BR" ? savedLanguage : navigator.language.toLowerCase().startsWith("pt") ? "pt-BR" : "en";
   setLanguage(initialLanguage);
   document.querySelector('link[rel="manifest"]').href = initialLanguage === "en" ? "/manifest.en.webmanifest" : "/manifest.webmanifest";
   translateStatic();
+  renderOverviewData(null);
   const refreshLogs = setupDesktop();
   const navigation = setupNavigation();
+  let contentWidth = 0;
+  new ResizeObserver(([entry]) => {
+    const nextWidth = entry.contentRect.width;
+    if (nextWidth === contentWidth)
+      return;
+    contentWidth = nextWidth;
+    if (state.data) {
+      renderChart(state.data);
+      renderTemperature(state.data);
+    }
+  }).observe(document.querySelector(".page-content"));
   $("language").value = initialLanguage;
   $("language").addEventListener("change", () => {
     const next = $("language").value === "en" ? "en" : "pt-BR";
@@ -606,6 +759,8 @@ async function start() {
     navigation.refresh();
     if (state.data)
       render(state.data);
+    else
+      renderOverviewData(null);
     if (state.calendarData) {
       renderCalendar(state.calendarData);
       renderForecast(state.calendarData);
@@ -833,15 +988,8 @@ async function start() {
   setInterval(() => {
     if (document.hidden)
       return;
-    if (!$("refresh").disabled)
-      load();
     if (state.calendarMonth === todayInZone().slice(0, 7))
       loadCalendar();
   }, 60000);
-  setInterval(() => {
-    const data = state.data;
-    if (!document.hidden && !$("refresh").disabled && !state.usingCached && state.config.hasPassword && data?.mode === "local" && (!data.inverter || data.error))
-      load();
-  }, 10000);
 }
 start();

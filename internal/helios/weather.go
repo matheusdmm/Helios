@@ -40,6 +40,7 @@ type weatherCache struct {
 	mu            sync.Mutex
 	status        string
 	days          []weatherDay
+	latitude      *float64
 	expires       time.Time
 }
 
@@ -90,10 +91,19 @@ func (w *weatherCache) fetch(ctx context.Context) (string, []weatherDay) {
 		return "unavailable", nil
 	}
 	var body struct {
+		City struct {
+			Coord struct {
+				Lat *float64 `json:"lat"`
+			} `json:"coord"`
+		} `json:"city"`
 		List []json.RawMessage `json:"list"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&body); err != nil {
 		return "unavailable", nil
+	}
+	// The location remains useful after the forecast expires.
+	if lat := body.City.Coord.Lat; lat != nil && *lat >= -90 && *lat <= 90 {
+		w.latitude = lat
 	}
 	slots := make([]weatherSlot, 0, len(body.List))
 	for _, entry := range body.List {

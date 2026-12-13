@@ -4,6 +4,12 @@ const english = {
   "Helios, início": "Helios, home",
   "Navegação móvel": "Mobile navigation",
   Idioma: "Language",
+  Configurações: "Settings",
+  Tema: "Theme",
+  Convencional: "Classic",
+  "kWh gerados": "kWh produced",
+  "kWh registrados": "kWh recorded",
+  "kWh acumulados": "kWh total",
   "Carregando…": "Loading…",
   brilhe: "shine",
   como: "like",
@@ -36,21 +42,27 @@ const english = {
   "Digite a senha local": "Enter the local password",
   "Deixe em branco apenas para reutilizar a senha salva neste computador.": "Leave blank only to reuse the password saved on this computer.",
   Conectar: "Connect",
-  "01 / MONITORAMENTO": "01 / MONITORING",
+  "Monitor solar": "Solar monitor",
+  "Próxima atualização": "Next update",
+  "Atualização em andamento": "Updating",
+  "Conexões de telemetria": "Telemetry connections",
+  Painel: "Dashboard",
+  Coletor: "Data logger",
+  "Disponível": "Available",
+  "Indisponível": "Unavailable",
+  "Simulação": "Simulation",
+  "Sem leituras": "No readings",
   "Acompanhe a geração e o estado do seu inversor.": "Track solar production and the status of your inverter.",
   Conectando: "Connecting",
   "Geração atual": "Current production",
   "POTÊNCIA AGORA": "POWER NOW",
-  "Leitura em tempo real do inversor": "Live reading from the inverter",
   "Uso da capacidade nominal": "Share of rated capacity",
-  "de 6,0 kW": "of 6.0 kW",
+  "Uso da capacidade nominal indisponível": "Share of rated capacity unavailable",
+  "de {power} kW": "of {power} kW",
   "Energia gerada": "Energy produced",
   Hoje: "Today",
   "Este mês": "This month",
   "Desde o início": "All time",
-  "kWh gerados": "kWh produced",
-  "kWh registrados": "kWh recorded",
-  "kWh acumulados": "kWh total",
   "Como estes números são obtidos": "Where these numbers come from",
   "Direto do coletor:": "From the data logger:",
   "potência, energia de hoje, temperatura e alerta, consultados aproximadamente a cada minuto.": "power, today’s energy, temperature, and alerts, checked about once a minute.",
@@ -130,6 +142,7 @@ const english = {
   "Backup completo": "Full backup",
   "Backup deste mês": "This month’s backup",
   "Resumo diário": "Daily summary",
+  "Com a latitude configurada, o resumo diário inclui a média diária e o total estimados para o mês inteiro com céu limpo. Os valores se repetem em cada dia do mês.": "With latitude configured, the daily summary includes the estimated daily average and total for the full month under clear skies. These values repeat on each day of the month.",
   "Logs da sessão": "Session logs",
   "Mensagens da sessão": "Session messages",
   "Até 300 mensagens da sessão atual, das mais recentes às mais antigas.": "Up to 300 messages from the current session, newest first.",
@@ -161,7 +174,6 @@ const english = {
   "Prévia com dados de exemplo.": "Preview with sample data.",
   "Use “Dispositivos” para conectar o S3-WIFI-ST. Os números exibidos nesta prévia não são do seu inversor.": "Use “Devices” to connect the S3-WIFI-ST. The figures in this preview are not from your inverter.",
   "Exibindo a última leitura válida.": "Showing the last valid reading.",
-  "Verifique a configuração do coletor.": "Check the data logger settings.",
   "A reconexão automática continuará em segundo plano.": "Automatic reconnection will continue in the background.",
   "Aguardando a primeira leitura do coletor…": "Waiting for the first data logger reading…",
   "indisponível": "unavailable",
@@ -197,7 +209,6 @@ const english = {
   "Base: {days} de 7 dias anteriores": "Based on {days} of the previous 7 days",
   "Às {time}": "At {time}",
   "{day} de {month}: {energy}": "{month} {day}: {energy}",
-  "Melhor dia registrado: {date} · {energy} kWh. Dias sem leitura ficam em branco.": "Best recorded day: {date} · {energy} kWh. Days without readings are left blank.",
   "Melhor dia registrado: {date} · {energy} kWh. Selecione um dia para ver a curva.": "Best recorded day: {date} · {energy} kWh. Select a day to see its curve.",
   "{date} · {energy} kWh · {samples} leituras registradas": "{date} · {energy} kWh · {samples} recorded readings",
   "Conecte o coletor para calcular uma previsão com seus dados.": "Connect the data logger to calculate a forecast from your readings.",
@@ -279,12 +290,9 @@ const serverErrors = {
   "Página não encontrada.": "Page not found.",
   "Erro ao carregar o painel.": "Could not load the dashboard.",
   "Método não permitido.": "Method not allowed.",
-  "O CSV contém um campo entre aspas sem fechamento.": "The CSV file has an unclosed quoted field.",
   "Cabeçalho CSV diferente do formato exportado pelo painel.": "The CSV header does not match the Helios export format.",
   "O CSV contém leituras de mais de um inversor.": "The CSV file contains readings from more than one inverter.",
-  "O CSV não contém leituras para importar.": "The CSV file has no readings to import.",
-  "O número de série não corresponde ao inversor já registrado.": "The serial number does not match the registered inverter.",
-  "Envie um JSON válido.": "Send valid JSON."
+  "O CSV não contém leituras para importar.": "The CSV file has no readings to import."
 };
 let language = "pt-BR";
 export function getLanguage() {
@@ -324,7 +332,7 @@ export function translateStatic(root = document) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
   while (node = walker.nextNode()) {
-    if (node.parentElement?.closest("script, style"))
+    if (node.parentElement?.closest("script, style, [data-i18n-managed]"))
       continue;
     const source = node.sourceText ?? node.textContent ?? "";
     node.sourceText = source;
@@ -336,6 +344,8 @@ export function translateStatic(root = document) {
     node.textContent = start + t(trimmed) + end;
   }
   for (const element of root.querySelectorAll('[aria-label], [title], [placeholder], meta[name="description"]')) {
+    if (element.closest("[data-i18n-managed]"))
+      continue;
     for (const attr of ["aria-label", "title", "placeholder", "content"]) {
       const sourceAttr = `data-source-${attr}`;
       const source = element.getAttribute(sourceAttr) ?? element.getAttribute(attr);

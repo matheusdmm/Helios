@@ -17,6 +17,8 @@ import (
 	"time"
 )
 
+const inverterCapacityW = 6000
+
 type reading struct {
 	UpdatedAt      *int64   `json:"updatedAt,omitempty"`
 	PowerW         *float64 `json:"powerW,omitempty"`
@@ -41,7 +43,7 @@ func makeReading(at int64, power, energy float64, total *float64, temp float64, 
 	return reading{
 		UpdatedAt: &at, PowerW: &power, EnergyTodayKwh: &energy, EnergyTotalKwh: total, TemperatureC: &temp,
 		Alarm: alarm, Serial: serial, Firmware: firmware, ModelCode: code,
-		Model: "Solis S6-GR1P6K", StationName: "Minha usina solar", State: state, CapacityW: 6000,
+		Model: "Solis S6-GR1P6K", StationName: "Minha usina solar", State: state, CapacityW: inverterCapacityW,
 	}
 }
 

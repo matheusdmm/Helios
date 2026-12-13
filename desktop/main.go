@@ -60,10 +60,22 @@ func main() {
 			}
 		},
 	})
+	amberFrame := &application.WindowTheme{
+		BorderColour:    new(uint32(0x00203864)),
+		TitleBarColour:  new(uint32(0x000a090d)),
+		TitleTextColour: new(uint32(0x00489bff)),
+	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Helios", URL: "/", Width: windowSize.latest.Width, Height: windowSize.latest.Height,
 		MinWidth: minWindowWidth, MinHeight: minWindowHeight,
-		BackgroundColour: application.NewRGB(245, 242, 233),
+		BackgroundColour: application.NewRGB(8, 6, 7),
+		Windows: application.WindowsWindow{
+			Theme: application.Dark,
+			CustomTheme: application.ThemeSettings{
+				DarkModeActive:   amberFrame,
+				DarkModeInactive: amberFrame,
+			},
+		},
 	})
 	window.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) {
 		application.InvokeAsync(func() { windowSize.capture(window) })

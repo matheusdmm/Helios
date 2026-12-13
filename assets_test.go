@@ -39,4 +39,20 @@ func TestSharedFrontend(t *testing.T) {
 			}
 		}
 	}
+	for path, mime := range map[string]string{
+		"/helios.css":              "text/css; charset=utf-8",
+		"/classic.css":             "text/css; charset=utf-8",
+		"/preferences.css":         "text/css; charset=utf-8",
+		"/barlow-condensed.woff2":  "font/woff2",
+		"/THIRD_PARTY_NOTICES.txt": "text/plain; charset=utf-8",
+	} {
+		if !strings.Contains(worker, "'"+path+"'") {
+			t.Errorf("missing offline asset %s", path)
+		}
+		for _, h := range []http.Handler{web, desktop} {
+			if got := get(t, h, path).Header().Get("Content-Type"); got != mime {
+				t.Errorf("%s MIME type: %q", path, got)
+			}
+		}
+	}
 }

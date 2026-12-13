@@ -14,6 +14,7 @@ type Service struct {
 	store     store
 	collector collector
 	weather   weatherCache
+	panelKwp  float64
 	log       func(level, message string)
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -45,6 +46,7 @@ func NewService(config Config, logger func(level, message string)) (*Service, er
 	localTransport := http.DefaultTransport.(*http.Transport).Clone()
 	localTransport.Proxy = nil
 	s := &Service{
+		panelKwp:  config.PanelKwp,
 		store:     store{dir: config.DataDir, loc: config.Location},
 		collector: collector{&http.Client{Transport: localTransport, CheckRedirect: stopRedirect}},
 		log:       logger, state: serviceState{settings: config.settings},
@@ -335,5 +337,6 @@ func (s *Service) Export(scope string) CSVExport {
 	if scope == "summary" {
 		filename = "solis-resumo-diario-" + today + ".csv"
 	}
-	return CSVExport{Filename: filename, store: &s.store, scope: scope, prefix: prefix, tariff: s.snapshot().settings.Tariff}
+	return CSVExport{Filename: filename, store: &s.store, scope: scope, prefix: prefix, tariff: s.snapshot().settings.Tariff,
+		solarSite: s.solarSite}
 }

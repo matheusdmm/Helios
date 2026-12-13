@@ -20,6 +20,14 @@ To enable the [OpenWeather 5-day forecast](https://openweathermap.org/api/foreca
 
 Open **Histórico -> Previsão de geração** (**History -> Production forecast**). Helios shows temperatures and daytime cloud cover for complete upcoming days in the 3-hour forecast. With at least five recorded days in the last 30, it estimates daily generation between the historical 20th and 80th percentiles, with clearer skies closer to the upper end. It displays the sum and daily average of those estimates. Weather remains visible with less history, and Helios uses the existing historical projection if weather is unavailable.
 
+## Monthly clear-sky potential in CSV
+
+**Resumo diário** (Daily summary) includes `clear_sky_month_avg_kwh_per_day` and `clear_sky_month_total_kwh`. Both cover the whole calendar month, including days without readings and the rest of the current month. Use one value per month in a spreadsheet. Summing repeated totals will overcount. Reading backups retain their original format.
+
+Set `PANEL_KWP` in `.env` to the array's rated peak power in kWp (default 6) and restart Helios. The export uses the latitude from the OpenWeather forecast or falls back to `OPENWEATHER_LAT`. The `latitude_source` column identifies which was used. Without a latitude the fields stay blank.
+
+Helios integrates [Haurwitz clear-sky irradiance](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.clearsky.haurwitz.html) every ten minutes for horizontal panels, with a 6 kW inverter limit. This idealized comparison assumes no shading, temperature or conversion losses. Actual tilt, orientation and weather can change production. OpenWeather supplies the location only.
+
 ## Notes
 
 - The logger and computer must be on the same local network. If discovery fails, enter the logger's IP manually.
@@ -38,12 +46,20 @@ go build -o dist/helios-web.exe ./cmd/helios   # Build the web server on Windows
 
 The browser loads the JavaScript modules in `public/` directly. Rebuild the Go binary after changing an embedded asset. Use `-dir PATH` to point the web server to a different directory for `.env` and `data/`. With Node.js 22 or newer, run the optional browser-storage unit tests with `node --test tests/offline-store.test.mjs`.
 
+Both themes share the HTML, JavaScript and `styles.css` in `public/`. Edit `helios.css` for Evangelion or `classic.css` for Classic. The Go builds embed the styles and local font directly.
+
 ## Windows executable
 
 With Go 1.26+ installed on Windows, run `./desktop/build.ps1` in PowerShell. Copy `dist/helios.exe` to a writable folder and double-click it. Helios opens in a Wails window and runs the Go service in the same process. The target computer needs [Microsoft Edge WebView2 Runtime](https://v3.wails.io/guides/build/windows/#webview2-missing).
+
+### Clean generated files
+
+Run `./desktop/clean.ps1` to preview or `./desktop/clean.ps1 -Apply` to remove generated Windows resources, the two legacy theme builds and tray smoke-test binaries. The script keeps `dist/helios.exe`, backups, settings and readings. The next desktop build regenerates the Windows resources.
 
 ## Credit
 
 The logo uses [House Martell.svg](https://awoiaf.westeros.org/index.php/File:House_Martell.svg) by [Abjiklam](https://awoiaf.westeros.org/index.php/User:Abjiklam), licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The app icons use the same license.
 
 Weather data and the weather provider logo are from [OpenWeather](https://openweathermap.org/). The [logo copy](https://github.com/theothernt/AerialViews/blob/master/docs/images/openweather_logo.png) was sourced from Aerial Views.
+
+The dashboard uses the Amber palette and instruments from [Evangelion UI](https://www.ff.bio/ui/evangelion/docs/installation). See [third-party notices](public/THIRD_PARTY_NOTICES.txt) for the instrument and Barlow Condensed licenses.

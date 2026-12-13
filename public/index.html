@@ -4,14 +4,22 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#171715">
+    <meta name="theme-color" content="#080607">
     <meta name="description" content="Helios: painel local de monitoramento de energia solar.">
     <title>Helios</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/helios.css">
+    <link rel="stylesheet" href="/helios.css" data-theme="evangelion">
+    <link rel="stylesheet" href="/classic.css" data-theme="classic" media="not all">
+    <link rel="stylesheet" href="/preferences.css">
+    <script>
+        const preferredTheme = localStorage.getItem("helios-theme") === "classic" ? "classic" : "evangelion";
+        document.documentElement.dataset.theme = preferredTheme;
+        for (const link of document.querySelectorAll("link[data-theme]"))
+            link.media = link.dataset.theme === preferredTheme ? "all" : "not all";
+    </script>
     <script type="module" src="/app.js"></script>
 </head>
 
@@ -30,7 +38,7 @@
             </nav>
             <div class="sidebar-bottom">
                 <div class="sidebar-caption">brilhe<br>como<br>o<br>sol.</div>
-                <div class="sidebar-foot">HELIO<br>S6-GR1P6K · S3-WIFI-ST</div>
+                <div class="sidebar-foot"><strong>SOLIS S6-GR1P6K</strong>S3-WIFI-ST</div>
             </div>
         </aside>
 
@@ -41,7 +49,26 @@
                 <div class="breadcrumb">HELIOS <span>/</span><span id="breadcrumb-current">Visão geral da geração</span></div>
                 <div class="topbar-right">
                     <span id="sync-label" class="sync-label">Carregando…</span>
-                    <label class="language-picker" for="language" aria-label="Idioma"><span class="sr-only">Idioma</span><select id="language" aria-label="Idioma"><option value="pt-BR">PT</option><option value="en">EN</option></select></label>
+                    <button class="icon-button" id="preferences-toggle" type="button" popovertarget="preferences"
+                        aria-label="Configurações" title="Configurações">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                            <path d="M10 2h4l.6 2.7 1.9 1.1 2.7-.8 2 3.5-2 2v3l2 2-2 3.5-2.7-.8-1.9 1.1L14 22h-4l-.6-2.7-1.9-1.1-2.7.8-2-3.5 2-2v-3l-2-2 2-3.5 2.7.8 1.9-1.1Z"/>
+                            <circle cx="12" cy="12" r="3.5"/>
+                        </svg>
+                    </button>
+                    <section id="preferences" popover aria-labelledby="preferences-title">
+                        <h2 id="preferences-title">Configurações</h2>
+                        <label for="language">Idioma</label>
+                        <select id="language">
+                            <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                            <option value="en" lang="en">English</option>
+                        </select>
+                        <label for="theme">Tema</label>
+                        <select id="theme">
+                            <option value="classic">Convencional</option>
+                            <option value="evangelion">Evangelion</option>
+                        </select>
+                    </section>
                     <button id="settings-toggle" class="settings-toggle" type="button">Dispositivos</button>
                     <button id="refresh" class="icon-button" type="button" aria-label="Atualizar agora"
                         title="Atualizar agora">↻</button>
@@ -103,36 +130,115 @@
                 </div>
                 <section class="intro" aria-labelledby="page-title">
                     <div>
-                        <p class="eyebrow">01 / MONITORAMENTO</p>
+                        <p class="eyebrow">Monitor solar</p>
                         <h1 id="page-title">Visão geral</h1>
                         <p class="intro-subtitle">Acompanhe a geração e o estado do seu inversor.</p>
                     </div>
-                    <div id="status" class="status"><span class="status-dot"></span><span
-                            id="status-text">Conectando</span></div>
-                </section>
-
-                <section class="power-section" aria-label="Geração atual">
-                    <div class="power-main">
-                        <p class="metric-label">POTÊNCIA AGORA</p>
-                        <div class="power-value"><span id="power">—</span><span class="power-unit">kW</span></div>
-                        <p id="power-caption" class="power-caption">Leitura em tempo real do inversor</p>
-                    </div>
-                    <div class="capacity-visual" aria-label="Uso da capacidade nominal">
-                        <svg class="gauge" viewBox="0 0 180 180" aria-hidden="true">
-                            <circle cx="90" cy="90" r="68" class="gauge-track" />
-                            <circle id="gauge-fill" cx="90" cy="90" r="68" class="gauge-fill" />
-                        </svg>
-                        <div class="gauge-center"><strong id="capacity-percent">—</strong><small>de 6,0 kW</small></div>
+                    <div class="overview-status">
+                        <div id="status" class="status" role="status" data-i18n-managed>
+                            <span class="status-dot"></span><span id="status-text"></span>
+                        </div>
                     </div>
                 </section>
 
-                <section class="metrics" aria-label="Energia gerada">
-                    <div class="metric"><span>Hoje</span><strong id="today">—</strong><small>kWh gerados</small></div>
-                    <div class="metric"><span>Este mês</span><strong id="month">—</strong><small>kWh registrados</small>
+                <div class="overview-telemetry">
+                    <div class="telemetry-core">
+                        <section class="power-section" aria-label="Geração atual">
+                            <div class="power-main">
+                                <p class="metric-label">POTÊNCIA AGORA</p>
+                                <div class="power-value"><span id="power">—</span><span class="power-unit">kW</span></div>
+                                <p class="power-caption" id="power-caption"></p>
+                            </div>
+                            <div class="capacity-visual" role="img" id="capacity" data-i18n-managed>
+                                <svg class="gauge" viewBox="0 0 180 180" aria-hidden="true">
+                                    <circle cx="90" cy="90" r="68" class="gauge-track"/>
+                                    <circle cx="90" cy="90" r="68" class="gauge-fill" id="gauge-fill"/>
+                                </svg>
+                                <div class="gauge-center">
+                                    <span id="capacity-label"></span>
+                                    <strong id="capacity-percent">—</strong>
+                                    <div id="capacity-bar" aria-hidden="true"></div>
+                                    <small id="capacity-caption"></small>
+                                </div>
+                            </div>
+                        </section>
+                        <section class="metrics" aria-label="Energia gerada">
+                            <div class="metric"><span>Hoje</span><strong id="today">—</strong><small>kWh gerados</small></div>
+                            <div class="metric"><span>Este mês</span><strong id="month">—</strong><small>kWh registrados</small></div>
+                            <div class="metric"><span>Desde o início</span><strong id="total">—</strong><small>kWh acumulados</small></div>
+                        </section>
                     </div>
-                    <div class="metric"><span>Desde o início</span><strong id="total">—</strong><small>kWh
-                            acumulados</small></div>
-                </section>
+                    <div class="telemetry-monitor">
+                        <section class="telemetry-timer" aria-labelledby="refresh-countdown-title">
+                            <h2 class="instrument-label" id="refresh-countdown-title">Próxima atualização</h2>
+                            <div class="countdown-readout" role="timer" aria-labelledby="refresh-countdown-title" aria-live="off">
+                                <svg viewBox="0 0 218 104" aria-hidden="true">
+                                    <g transform="translate(8 2) skewX(-5)">
+                                        <g class="digit" transform="translate(6)"></g>
+                                        <circle cx="75" cy="31" r="5.2"/><circle cx="75" cy="69" r="5.2"/>
+                                        <g class="digit" transform="translate(86)"></g>
+                                        <g class="digit" transform="translate(150)"></g>
+                                    </g>
+                                </svg>
+                                <span id="countdown" class="sr-only" data-i18n-managed></span>
+                            </div>
+                        </section>
+                        <section class="telemetry-channels" aria-labelledby="telemetry-channels-title">
+                            <h2 class="instrument-label" id="telemetry-channels-title">Conexões de telemetria</h2>
+                            <svg class="connector-visual" viewBox="0 0 1060 520" aria-hidden="true">
+                                <defs>
+                                    <g id="plug">
+                                        <rect width="78" height="26"/>
+                                        <rect x="-1" y="-7" width="14.5" height="12.5" fill="#f28c48"/>
+                                    </g>
+                                    <g id="pair"><use href="#plug"/><use href="#plug" y="44"/></g>
+                                    <g id="four"><use href="#pair"/><use href="#pair" y="88"/></g>
+                                    <g id="eight"><use href="#four"/><use href="#four" y="176"/></g>
+                                    <g id="ten"><use href="#eight"/><use href="#pair" y="352"/></g>
+                                    <g id="twelve"><use href="#ten"/><use href="#pair" y="440"/></g>
+                                </defs>
+                                <path fill="none" stroke="#aa5a32" stroke-width="1.4" vector-effect="non-scaling-stroke"
+                                    d="M188 0V520 M304 0V520 M704 0V520 M956 0V520
+                                       M66 54H124 M66 98H124 M66 142H124 M66 186H124 M66 230H124
+                                       M66 274H124 M66 318H124 M66 362H124 M66 406H124 M66 450H124
+                                       M202 56L236 11 M202 100L236 55 M344 2V443 M344 4H356 M344 48H356
+                                       M344 92H356 M344 136H356 M344 180H356 M344 224H356 M344 268H356 M344 312H356
+                                       M344 407H362 M440 407H452 M530 407H548V437H580 M344 443H362 M440 443H452 M530 443H548V458H580
+                                       M590 37V520 M590 39H640 M590 83H640 M590 127H640 M590 171H640
+                                       M590 215H640 M590 259H640 M590 303H640 M590 347H640
+                                       M524 4H542V14H544 M524 92H542V102H544 M524 180H542V190H544 M524 268H542V278H544
+                                       M590 391H612 M640 371H612V431H640 M718 368H866V370 M804 406V440H786
+                                       M878 0V520 M878 27H892 M878 71H892 M878 115H892 M878 159H892 M878 203H892
+                                       M878 247H892 M878 291H892 M878 335H892 M878 379H892 M878 423H892 M878 467H892
+                                       M860 41H868V55H878 M860 173H868V187H878 M860 305H868V319H878 M1060 18V414H1020"/>
+                                <g id="panel-bank">
+                                    <g transform="translate(-6 -34) skewY(17.77)"><use href="#twelve"/><use href="#plug" y="528"/></g>
+                                    <use href="#ten" transform="translate(124 29) skewY(-17.77)"/>
+                                    <g transform="translate(240 7) skewY(-17.77)">
+                                        <use href="#four"/><use href="#pair" y="176"/><use href="#four" y="352"/>
+                                    </g>
+                                </g>
+                                <g id="collector-bank">
+                                    <use href="#eight" transform="translate(356 -4) skewY(17.77)"/>
+                                    <use href="#eight" transform="translate(446 21) skewY(-17.77)"/>
+                                    <use href="#plug" x="362" y="394"/><use href="#plug" x="362" y="430"/>
+                                    <use href="#plug" x="452" y="394"/><use href="#plug" x="452" y="430"/>
+                                </g>
+                                <g id="history-bank">
+                                    <use href="#ten" transform="translate(640 31) skewY(-17.77)"/>
+                                    <use href="#eight" transform="translate(782 6) skewY(17.77)"/>
+                                    <use href="#twelve" transform="translate(892 -26) skewY(17.77)"/>
+                                    <use href="#twelve" transform="translate(980 -1) skewY(-17.77)"/>
+                                </g>
+                            </svg>
+                            <ul class="channel-list">
+                                <li><span>Painel</span><strong id="panel-state"></strong></li>
+                                <li><span>Coletor</span><strong id="collector-state"></strong></li>
+                                <li><span>Histórico</span><strong id="history-state"></strong></li>
+                            </ul>
+                        </section>
+                    </div>
+                </div>
                 <details class="trust-details">
                     <summary>Como estes números são obtidos</summary>
                     <div>
@@ -310,6 +416,7 @@
                                 type="submit">Importar leituras</button></div><span id="import-message"
                             role="status"></span>
                     </form>
+                    <p class="section-footnote">Com a latitude configurada, o resumo diário inclui a média diária e o total estimados para o mês inteiro com céu limpo. Os valores se repetem em cada dia do mês.</p>
                     <p class="section-footnote">O resumo diário é para análise em planilhas. Para restaurar dados no
                         painel, importe um arquivo de backup de leituras.</p>
                 </section>
